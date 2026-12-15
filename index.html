@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LAR滲漏評估">
+<meta name="theme-color" content="#0f2942">
+<title>LAR 術後吻合口滲漏 AI 風險計算機</title>
+<meta name="claude:search" content="低前位切除術吻合口滲漏風險計算機。輸入腫瘤距肛門距離、術前放化療、CRP、cT 與 cN 分期，以邏輯斯迴歸即時計算風險指數並以紅黃綠燈顯示造口建議。深藍標題列、環形儀表與因子貢獻條圖，手機版有懸浮風險列。">
+<style>
+  :root {
+    --navy: #0f2942; --navy-light: #1b4368; --teal: #0d9488; --bg: #f1f5f9; --card: #ffffff;
+    --border: #cbd5e1; --text: #1e293b; --muted: #64748b;
+    --green: #16a34a; --green-bg: #dcfce7; --green-border: #86efac;
+    --amber: #d97706; --amber-bg: #fef3c7; --amber-border: #fcd34d;
+    --red: #dc2626; --red-bg: #fee2e2; --red-border: #fca5a5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html { scroll-behavior: smooth; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; padding-bottom: 36px; }
+  header { background: linear-gradient(135deg, var(--navy) 0%, var(--navy-light) 100%); color: #fff; padding: 16px 24px; box-shadow: 0 3px 12px rgba(15,41,66,0.18); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+  .header-title h1 { font-size: 1.25rem; font-weight: 800; line-height: 1.3; }
+  .header-title p { font-size: 0.8rem; color: #cbd5e1; margin-top: 3px; }
+  .badge-ready { background: rgba(22,163,74,0.32); border: 1px solid rgba(134,239,172,0.7); color: #dcfce7; padding: 5px 12px; border-radius: 999px; font-size: 0.76rem; font-weight: 700; white-space: nowrap; }
+  .mobile-sticky-bar { display: none; position: sticky; top: 0; z-index: 99; background: rgba(255,255,255,0.96); backdrop-filter: blur(10px); border-bottom: 2px solid var(--border); padding: 9px 14px; box-shadow: 0 4px 12px rgba(15,41,66,0.08); align-items: center; justify-content: space-between; gap: 10px; }
+  .msb-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .msb-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+  .msb-score { font-size: 1.25rem; font-weight: 900; line-height: 1; color: var(--navy); }
+  .msb-text { display: flex; flex-direction: column; min-width: 0; }
+  .msb-zone { font-size: 0.8rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .msb-sub { font-size: 0.7rem; color: var(--muted); white-space: nowrap; }
+  .msb-jump { background: var(--navy); color: #fff; border: none; border-radius: 8px; padding: 7px 11px; font-size: 0.76rem; font-weight: 700; cursor: pointer; flex-shrink: 0; }
+  .container { max-width: 1180px; margin: 16px auto; padding: 0 16px; }
+  .preset-bar { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .preset-label { font-size: 0.83rem; font-weight: 700; color: var(--navy); }
+  .preset-scroll { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
+  .btn-preset { background: #f8fafc; border: 1px solid #cbd5e1; color: #334155; padding: 8px 12px; border-radius: 8px; font-size: 0.8rem; cursor: pointer; font-weight: 600; white-space: nowrap; }
+  .btn-preset:hover { background: #e2e8f0; }
+  .btn-preset.leak { border-left: 4px solid var(--red); }
+  .btn-preset.rescued { border-left: 4px solid var(--amber); }
+  .btn-preset.safe { border-left: 4px solid var(--green); }
+  .grid-main { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 20px; align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; box-shadow: 0 2px 8px rgba(15,41,66,0.05); margin-bottom: 16px; }
+  .card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 14px; }
+  .card-header h2 { font-size: 1.02rem; color: var(--navy); font-weight: 800; }
+  .card-header .sub { font-size: 0.76rem; color: var(--muted); }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field.full { grid-column: 1 / -1; }
+  .field label { font-size: 0.85rem; font-weight: 700; color: #334155; display: flex; justify-content: space-between; align-items: center; }
+  .field label .unit { font-weight: 500; color: var(--muted); font-size: 0.75rem; }
+  input[type="number"], input[type="text"] { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 9px; font-size: 16px; font-family: inherit; color: var(--text); background: #fff; }
+  input[disabled] { background: #f1f5f9; color: #94a3b8; }
+  .aav-top-row { display: grid; grid-template-columns: 46px 1fr 46px 86px; gap: 8px; align-items: center; }
+  .btn-step { min-height: 44px; border: 1px solid #cbd5e1; background: #f8fafc; color: var(--navy); border-radius: 9px; font-size: 1rem; font-weight: 800; cursor: pointer; }
+  input[type="range"] { width: 100%; height: 28px; accent-color: var(--navy-light); cursor: pointer; }
+  .seg-group { display: flex; border: 1px solid #cbd5e1; border-radius: 9px; overflow: hidden; background: #f8fafc; min-height: 44px; }
+  .seg-group button { flex: 1; border: none; border-right: 1px solid #e2e8f0; background: transparent; padding: 9px 4px; font-size: 0.9rem; font-weight: 700; color: #475569; cursor: pointer; }
+  .seg-group button:last-child { border-right: none; }
+  .seg-group button.active { background: var(--navy); color: #fff; }
+  .inline-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 700; color: var(--navy-light); cursor: pointer; }
+  .btn-calc-now { width: 100%; margin-top: 16px; min-height: 48px; background: linear-gradient(135deg, var(--teal) 0%, #0f766e 100%); color: #fff; border: none; border-radius: 10px; padding: 12px 18px; font-size: 0.96rem; font-weight: 800; cursor: pointer; }
+  .gauge-wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-around; gap: 16px; padding: 4px 0 12px 0; }
+  .donut-box { position: relative; width: 176px; height: 176px; display: flex; align-items: center; justify-content: center; }
+  .donut-center { position: absolute; text-align: center; }
+  .donut-center .score-num { font-size: 2.05rem; font-weight: 800; line-height: 1.05; }
+  .donut-center .score-lbl { font-size: 0.74rem; color: var(--muted); margin-top: 3px; font-weight: 600; }
+  .model-compare-box { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 10px; }
+  .mini-metric { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 13px; }
+  .mini-metric .m-title { font-size: 0.75rem; color: var(--muted); font-weight: 600; }
+  .mini-metric .m-val { font-size: 1.15rem; font-weight: 800; color: var(--navy); margin-top: 2px; }
+  .mini-metric .m-desc { font-size: 0.73rem; color: #475569; margin-top: 2px; }
+  .traffic-card { border-radius: 12px; padding: 14px 16px; border: 2px solid var(--green-border); background: var(--green-bg); margin-top: 6px; }
+  .traffic-card.amber { border-color: var(--amber-border); background: var(--amber-bg); }
+  .traffic-card.red { border-color: var(--red-border); background: var(--red-bg); }
+  .traffic-title { font-size: 1rem; font-weight: 800; margin-bottom: 6px; }
+  .traffic-card.green .traffic-title { color: #15803d; }
+  .traffic-card.amber .traffic-title { color: #b45309; }
+  .traffic-card.red .traffic-title { color: #b91c1c; }
+  .traffic-body { font-size: 0.85rem; color: #1e293b; line-height: 1.55; }
+  .contrib-list { display: flex; flex-direction: column; gap: 9px; margin-top: 8px; }
+  .contrib-row { display: grid; grid-template-columns: 160px 1fr 60px; align-items: center; gap: 8px; font-size: 0.8rem; }
+  .contrib-name { font-weight: 600; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .contrib-track { position: relative; height: 14px; background: #f1f5f9; border-radius: 7px; overflow: hidden; }
+  .contrib-midline { position: absolute; left: 50%; top: 0; bottom: 0; width: 1.5px; background: #94a3b8; z-index: 2; }
+  .contrib-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 4px; }
+  .contrib-val { text-align: right; font-family: Consolas, monospace; font-size: 0.78rem; font-weight: 700; }
+  .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 15px; }
+  .btn-primary, .btn-secondary { min-height: 44px; padding: 10px 12px; border-radius: 9px; font-size: 0.85rem; font-weight: 700; cursor: pointer; border: none; }
+  .btn-primary { background: var(--navy); color: #fff; }
+  .btn-secondary { background: #e2e8f0; color: #1e293b; }
+  .toast-banner { display: none; margin-top: 10px; background: #ccfbf1; border: 1px solid #5eead4; color: #0f766e; padding: 8px 12px; border-radius: 8px; font-size: 0.82rem; font-weight: 700; text-align: center; }
+  .toast-banner.show { display: block; }
+  .formula-box { font-size: 0.76rem; color: var(--muted); background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 11px; margin-top: 12px; font-family: Consolas, monospace; word-break: break-word; }
+  table.log-table { width: 100%; min-width: 580px; border-collapse: collapse; font-size: 0.81rem; margin-top: 8px; }
+  table.log-table th, table.log-table td { padding: 8px 9px; border-bottom: 1px solid #e2e8f0; text-align: left; white-space: nowrap; }
+  table.log-table th { background: #f8fafc; color: var(--navy); font-weight: 700; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 0.73rem; }
+  .pill.green { background: var(--green-bg); color: #15803d; }
+  .pill.amber { background: var(--amber-bg); color: #b45309; }
+  .pill.red { background: var(--red-bg); color: #b91c1c; }
+  @media (max-width: 960px) {
+    .mobile-sticky-bar { display: flex; }
+    .grid-main { grid-template-columns: 1fr; gap: 14px; }
+    .preset-scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  }
+  @media (max-width: 600px) {
+    .form-grid { grid-template-columns: 1fr; gap: 12px; }
+    .aav-top-row { grid-template-columns: 44px 1fr 44px 76px; gap: 6px; }
+    .contrib-row { grid-template-columns: 130px 1fr 54px; font-size: 0.76rem; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-title">
+    <h1>LAR 吻合口滲漏 AI 風險計算機 <span style="font-weight:400;font-size:0.9rem;">｜生理方向校正版</span></h1>
+    <p>純術前參數推論 ｜ 外部驗證子集 (n=37) ROC-AUC：0.856</p>
+  </div>
+  <div class="badge-ready">✓ 運算引擎正常</div>
+</header>
+
+<div class="mobile-sticky-bar">
+  <div class="msb-left">
+    <div class="msb-dot" id="msbDot"></div>
+    <div class="msb-score" id="msbScore">--%</div>
+    <div class="msb-text">
+      <div class="msb-zone" id="msbZone">計算中...</div>
+      <div class="msb-sub" id="msbSub">真實校準滲漏率約 --%</div>
+    </div>
+  </div>
+  <button type="button" class="msb-jump" onclick="jumpToResult()">看決策建議 ↓</button>
+</div>
+
+<div class="container">
+  <div class="preset-bar">
+    <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+      <span class="preset-label">代表案例快速帶入：</span>
+      <button type="button" class="btn-preset" style="padding:4px 9px;font-size:0.75rem;" onclick="resetDefaults()">重設基準</button>
+    </div>
+    <div class="preset-scroll">
+      <button type="button" class="btn-preset leak" onclick="loadPreset('A')">案例A：高危滲漏 (AAV 7cm+CCRT+CRP 12)</button>
+      <button type="button" class="btn-preset leak" onclick="loadPreset('B')">案例B：80歲低位滲漏 (AAV 5cm，63.0%)</button>
+      <button type="button" class="btn-preset leak" onclick="loadPreset('E')">案例E：54歲男滲漏 (CRP 1.26正常，56.5%)</button>
+      <button type="button" class="btn-preset rescued" onclick="loadPreset('C')">案例C：舊AI誤判62%偽陽性 (AAV 9cm)</button>
+      <button type="button" class="btn-preset safe" onclick="loadPreset('D')">案例D：高位無CCRT安全個案 (AAV 10cm)</button>
+    </div>
+  </div>
+
+  <div class="grid-main">
+    <div class="card">
+      <div class="card-header">
+        <h2>一、術前臨床參數輸入（5 項核心計分）</h2>
+        <span class="sub">預設 CCRT 為無，避免誤觸高估</span>
+      </div>
+
+      <div class="form-grid">
+        <div class="field full">
+          <label><span>病歷識別碼 / 備註（選填）</span><span class="unit">僅本機暫存</span></label>
+          <input type="text" id="patientId" placeholder="例如：床號或識別代號（可留空）">
+        </div>
+
+        <div class="field full">
+          <label><span>1. 腫瘤距肛門距離 (AAV)</span><span class="unit">公分 (cm)，越低位風險越高</span></label>
+          <div class="aav-top-row">
+            <button type="button" class="btn-step" onclick="stepAAV(-0.5)">-0.5</button>
+            <input type="range" id="aavRange" min="2.0" max="15.0" step="0.1" value="8.0" oninput="syncAAV('range')">
+            <button type="button" class="btn-step" onclick="stepAAV(0.5)">+0.5</button>
+            <input type="number" id="aav" inputmode="decimal" min="1.0" max="20.0" step="0.1" value="8.0" oninput="syncAAV('num')">
+          </div>
+        </div>
+
+        <div class="field">
+          <label><span>2. 術前放化療 (CCRT)</span></label>
+          <div class="seg-group" id="ccrtGroup">
+            <button type="button" data-val="0" class="active" onclick="setSeg('ccrtGroup', 0)">無 (N)</button>
+            <button type="button" data-val="1" onclick="setSeg('ccrtGroup', 1)">有 (Y)</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>
+            <span>3. 術前 CRP <span class="unit">(mg/L)</span></span>
+            <label class="inline-check"><input type="checkbox" id="crpUntested" onchange="toggleCrpUntested()"> 未驗 (1.0)</label>
+          </label>
+          <input type="number" id="crp" inputmode="decimal" min="0.0" max="300.0" step="0.1" value="1.5" oninput="recalc()">
+        </div>
+
+        <div class="field">
+          <label><span>4. 腫瘤侵犯深度 (cT Stage)</span></label>
+          <div class="seg-group" id="tGroup">
+            <button type="button" data-val="1" onclick="setSeg('tGroup', 1)">T1</button>
+            <button type="button" data-val="2" onclick="setSeg('tGroup', 2)">T2</button>
+            <button type="button" data-val="3" class="active" onclick="setSeg('tGroup', 3)">T3</button>
+            <button type="button" data-val="4" onclick="setSeg('tGroup', 4)">T4</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label><span>5. 淋巴結轉移 (cN Stage)</span></label>
+          <div class="seg-group" id="nGroup">
+            <button type="button" data-val="0" onclick="setSeg('nGroup', 0)">N0</button>
+            <button type="button" data-val="1" class="active" onclick="setSeg('nGroup', 1)">N1</button>
+            <button type="button" data-val="2" onclick="setSeg('nGroup', 2)">N2</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label><span>性別 (Sex)</span><span class="unit">紀錄用・無反向扣分</span></label>
+          <div class="seg-group" id="sexGroup">
+            <button type="button" data-val="1" class="active" onclick="setSeg('sexGroup', 1)">男性 (M)</button>
+            <button type="button" data-val="0" onclick="setSeg('sexGroup', 0)">女性 (F)</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label><span>年齡 (Age)</span><span class="unit">歲 (紀錄用)</span></label>
+          <input type="number" id="age" inputmode="numeric" min="18" max="100" step="1" value="63" oninput="recalc()">
+        </div>
+      </div>
+
+      <button type="button" class="btn-calc-now" onclick="jumpToResult()">⚡ 立即計算並查看決策建議</button>
+    </div>
+
+    <div id="resultSection">
+      <div class="card">
+        <div class="card-header">
+          <h2>二、AI 即時滲漏風險評估與造口決策建議</h2>
+          <span class="sub" id="lastCalcTime">即時運算</span>
+        </div>
+
+        <div class="gauge-wrap">
+          <div class="donut-box">
+            <svg width="176" height="176" viewBox="0 0 185 185">
+              <circle cx="92.5" cy="92.5" r="74" fill="none" stroke="#e2e8f0" stroke-width="18"></circle>
+              <circle id="gaugeArc" cx="92.5" cy="92.5" r="74" fill="none" stroke="#16a34a" stroke-width="18"
+                      stroke-dasharray="0 465" stroke-linecap="round" transform="rotate(-90 92.5 92.5)"
+                      style="transition: stroke-dasharray 0.3s ease, stroke 0.3s ease;"></circle>
+            </svg>
+            <div class="donut-center">
+              <div class="score-num" id="l1ScoreText">--%</div>
+              <div class="score-lbl">AI 平衡風險指數</div>
+            </div>
+          </div>
+
+          <div class="model-compare-box">
+            <div class="mini-metric">
+              <div class="m-title">生理單調約束邏輯斯迴歸 (AUC 0.856)</div>
+              <div class="m-val" id="l1DetailVal">--%</div>
+              <div class="m-desc">高危切點 &gt; 54.0%（外部驗證子集敏感度 5/5）</div>
+            </div>
+            <div class="mini-metric">
+              <div class="m-title">先驗機率校準之真實滲漏率估計</div>
+              <div class="m-val" id="trueRateVal">--%</div>
+              <div class="m-desc">還原未造口世代基準滲漏率 (8.1%) 之絕對風險參考</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="trafficCard" class="traffic-card green">
+          <div class="traffic-title" id="trafficTitle">綠燈低風險區</div>
+          <div class="traffic-body" id="trafficBody">載入中...</div>
+        </div>
+
+        <div class="action-btns">
+          <button type="button" class="btn-primary" onclick="saveToLog()">＋ 加入評估清單</button>
+          <button type="button" class="btn-secondary" onclick="shareOrCopyNote()">分享 / 複製摘要</button>
+        </div>
+        <div id="toastMsg" class="toast-banner">已完成操作！</div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>三、個別危險因子貢獻度拆解</h2>
+          <span class="sub">紅條向右＝推升風險 ｜ 綠條向左＝相對低危</span>
+        </div>
+        <div id="contribContainer" class="contrib-list"></div>
+        <div class="formula-box" id="formulaDisplay"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>四、評估暫存清單</h2>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn-secondary" style="min-height:36px;padding:6px 11px;font-size:0.78rem;" onclick="exportCSV()">匯出 CSV</button>
+        <button type="button" class="btn-secondary" style="min-height:36px;padding:6px 11px;font-size:0.78rem;" onclick="clearLog()">清空</button>
+      </div>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="log-table">
+        <thead>
+          <tr>
+            <th>時間</th><th>識別碼</th><th>性別/年齡</th><th>AAV</th><th>CCRT</th><th>cT/cN</th><th>CRP</th><th>AI風險指數</th><th>校準滲漏率</th><th>分層建議</th>
+          </tr>
+        </thead>
+        <tbody id="logTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const V3_INTERCEPT = -0.34761125;
+const V3_WEIGHTS = { AAV: -0.10398917, CCRT: 0.30678439, T_stage: 0.26391734, N_stage: 0.19359293, log_CRP: 0.05596556 };
+const PRIOR_OFFSET = Math.log(22.0 / 250.0);
+const TRAIN_REF = { AAV: 8.5, CCRT: 0.566, T_stage: 2.787, N_stage: 0.842, log_CRP: Math.log(2.5) };
+let logRecords = [];
+
+function esc(s) { return String(s).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+function getSegVal(groupId) {
+  const activeBtn = document.querySelector('#' + groupId + ' button.active');
+  return activeBtn ? parseFloat(activeBtn.getAttribute('data-val')) : 0;
+}
+function setSeg(groupId, val) {
+  document.querySelectorAll('#' + groupId + ' button').forEach(function(b) {
+    b.classList.toggle('active', parseFloat(b.getAttribute('data-val')) === val);
+  });
+  recalc();
+}
+function stepAAV(delta) {
+  const n = document.getElementById('aav');
+  const r = document.getElementById('aavRange');
+  let cur = parseFloat(n.value) || 8.0;
+  let next = Math.max(1.0, Math.min(20.0, Math.round((cur + delta) * 10) / 10));
+  n.value = next.toFixed(1);
+  r.value = Math.min(15.0, Math.max(2.0, next));
+  recalc();
+}
+function syncAAV(source) {
+  const r = document.getElementById('aavRange');
+  const n = document.getElementById('aav');
+  if (source === 'range') n.value = parseFloat(r.value).toFixed(1);
+  else if (!isNaN(parseFloat(n.value))) r.value = Math.min(15, Math.max(2, parseFloat(n.value)));
+  recalc();
+}
+function toggleCrpUntested() {
+  const chk = document.getElementById('crpUntested');
+  const inp = document.getElementById('crp');
+  if (chk.checked) { inp.value = '1.0'; inp.disabled = true; }
+  else { inp.disabled = false; }
+  recalc();
+}
+function jumpToResult() {
+  recalc();
+  const el = document.getElementById('resultSection');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function recalc() {
+  const aav = Math.max(0.5, parseFloat(document.getElementById('aav').value) || 8.0);
+  const ccrt = getSegVal('ccrtGroup');
+  const sexM = getSegVal('sexGroup');
+  const tStage = getSegVal('tGroup');
+  const nStage = getSegVal('nGroup');
+  const crpUntested = document.getElementById('crpUntested').checked;
+  const crpRaw = crpUntested ? 1.0 : Math.max(0.0, parseFloat(document.getElementById('crp').value) || 0.0);
+  const logCrp = Math.log(1.0 + crpRaw);
+  const age = Math.max(15, parseFloat(document.getElementById('age').value) || 63);
+  const patientId = document.getElementById('patientId').value.trim();
+
+  const z = V3_INTERCEPT + V3_WEIGHTS.AAV * aav + V3_WEIGHTS.CCRT * ccrt +
+            V3_WEIGHTS.T_stage * tStage + V3_WEIGHTS.N_stage * nStage + V3_WEIGHTS.log_CRP * logCrp;
+  const l1Prob = 100.0 / (1.0 + Math.exp(-z));
+  const trueRate = 100.0 / (1.0 + Math.exp(-(z + PRIOR_OFFSET)));
+
+  let zone = 'green', strokeColor = '#16a34a', shortZone = '綠燈低危・建議免造口';
+  if (l1Prob > 54.0) { zone = 'red'; strokeColor = '#dc2626'; shortZone = '紅燈高危・建議保護性造口'; }
+  else if (l1Prob > 50.0) { zone = 'amber'; strokeColor = '#d97706'; shortZone = '黃燈警戒・術中強化評估'; }
+
+  const circ = 2 * Math.PI * 74;
+  const dash = Math.max(0, Math.min(100, l1Prob)) / 100.0 * circ;
+  const arc = document.getElementById('gaugeArc');
+  arc.setAttribute('stroke-dasharray', dash.toFixed(1) + ' ' + circ.toFixed(1));
+  arc.setAttribute('stroke', strokeColor);
+
+  const scoreEl = document.getElementById('l1ScoreText');
+  scoreEl.textContent = l1Prob.toFixed(2) + '%';
+  scoreEl.style.color = strokeColor;
+
+  document.getElementById('msbDot').style.background = strokeColor;
+  document.getElementById('msbScore').textContent = l1Prob.toFixed(1) + '%';
+  document.getElementById('msbScore').style.color = strokeColor;
+  document.getElementById('msbZone').textContent = shortZone;
+  document.getElementById('msbZone').style.color = strokeColor;
+  document.getElementById('msbSub').textContent = 'AAV ' + aav.toFixed(1) + 'cm / T' + tStage + 'N' + nStage + '｜校準滲漏率約 ' + trueRate.toFixed(1) + '%';
+
+  document.getElementById('l1DetailVal').innerHTML = '<span style="color:' + strokeColor + '">' + l1Prob.toFixed(2) + '%</span>';
+  document.getElementById('trueRateVal').textContent = '約 ' + trueRate.toFixed(1) + '%';
+
+  const card = document.getElementById('trafficCard');
+  const title = document.getElementById('trafficTitle');
+  const body = document.getElementById('trafficBody');
+  card.className = 'traffic-card ' + zone;
+  if (zone === 'green') {
+    title.textContent = '🟢 綠燈低風險區（指數 ≤ 50.0%）— 建議免除保護性造口';
+    body.innerHTML = '於外部驗證集中陰性預測表現佳。<strong>臨床建議：</strong>若術中吻合無張力且 Air-leak test 陰性，一般可考慮免除保護性腸造口。';
+  } else if (zone === 'amber') {
+    title.textContent = '🟡 黃燈警戒區（50.0% < 指數 ≤ 54.0%）— 啟動術中強化評估';
+    body.innerHTML = '處於邊緣過渡風險區。<strong>臨床建議：</strong>不直接常規拉造口，建議術中強化 <strong>ICG 螢光灌流檢查</strong>、加強 Air-leak test 並考慮肛管減壓或強化引流監測。';
+  } else {
+    title.textContent = '🔴 紅燈高風險區（指數 > 54.0%）— 建議考慮保護性腸造口';
+    body.innerHTML = '超過統計高危切點（54.0%）。<strong>臨床建議：</strong>術後吻合口滲漏風險顯著高於基準，建議術中考慮合併保護性腸造口（Protective Diverting Stoma）。';
+  }
+
+  const factors = [
+    { label: '距肛門距離 AAV (' + aav.toFixed(1) + ' cm)', diff: V3_WEIGHTS.AAV * (aav - TRAIN_REF.AAV) },
+    { label: '術前 CCRT (' + (ccrt ? '有' : '無') + ')', diff: V3_WEIGHTS.CCRT * (ccrt - TRAIN_REF.CCRT) },
+    { label: 'cT Stage (T' + tStage + ')', diff: V3_WEIGHTS.T_stage * (tStage - TRAIN_REF.T_stage) },
+    { label: 'cN Stage (N' + nStage + ')', diff: V3_WEIGHTS.N_stage * (nStage - TRAIN_REF.N_stage) },
+    { label: '術前 CRP (' + (crpUntested ? '未驗1.0' : crpRaw.toFixed(1)) + ')', diff: V3_WEIGHTS.log_CRP * (logCrp - TRAIN_REF.log_CRP) }
+  ];
+  factors.sort(function(a, b) { return Math.abs(b.diff) - Math.abs(a.diff); });
+  document.getElementById('contribContainer').innerHTML = factors.map(function(f) {
+    const pct = Math.min(48, (Math.abs(f.diff) / 0.55) * 48);
+    const isPos = f.diff >= 0;
+    const left = isPos ? 50 : (50 - pct);
+    const col = Math.abs(f.diff) < 0.001 ? '#94a3b8' : (isPos ? '#dc2626' : '#16a34a');
+    const s = f.diff > 0 ? ('+' + f.diff.toFixed(3)) : f.diff.toFixed(3);
+    return '<div class="contrib-row"><div class="contrib-name">' + f.label + '</div>' +
+      '<div class="contrib-track"><div class="contrib-midline"></div>' +
+      '<div class="contrib-bar" style="left:' + left + '%;width:' + Math.max(1.5, pct) + '%;background:' + col + ';"></div></div>' +
+      '<div class="contrib-val" style="color:' + col + '">' + s + '</div></div>';
+  }).join('');
+
+  document.getElementById('formulaDisplay').textContent =
+    'Logit(z) = -0.3476 - 0.1040×AAV + 0.3068×CCRT + 0.2639×T + 0.1936×N + 0.0560×ln(1+CRP) = ' + z.toFixed(4);
+
+  return { patientId: patientId, aav: aav, ccrt: ccrt, sexM: sexM, tStage: tStage, nStage: nStage, crpUntested: crpUntested, crpRaw: crpRaw, age: age, l1Prob: l1Prob, trueRate: trueRate, zone: zone };
+}
+
+function loadPreset(code) {
+  document.getElementById('crpUntested').checked = false;
+  document.getElementById('crp').disabled = false;
+  const presets = {
+    'A': { id: '案例A (實際滲漏・59歲女 CRP 12)', aav: 7.0, ccrt: 1, sex: 0, t: 3, n: 1, crp: 12.02, age: 59 },
+    'B': { id: '案例B (80歲低位滲漏・63.0%)', aav: 5.0, ccrt: 1, sex: 0, t: 3, n: 1, crp: 5.62, age: 80 },
+    'E': { id: '案例E (54歲男滲漏・CRP正常 56.5%)', aav: 7.0, ccrt: 1, sex: 1, t: 3, n: 1, crp: 1.26, age: 54 },
+    'C': { id: '案例C (無滲漏・舊AI誤判62.1%)', aav: 9.0, ccrt: 1, sex: 1, t: 3, n: 1, crp: 0.43, age: 57 },
+    'D': { id: '案例D (高位安全無滲漏)', aav: 10.0, ccrt: 0, sex: 1, t: 3, n: 0, crp: 2.3, age: 54 }
+  };
+  const p = presets[code];
+  if (!p) return;
+  document.getElementById('patientId').value = p.id;
+  document.getElementById('aav').value = p.aav.toFixed(1);
+  document.getElementById('aavRange').value = p.aav;
+  document.getElementById('crp').value = p.crp;
+  document.getElementById('age').value = p.age;
+  setSeg('ccrtGroup', p.ccrt);
+  setSeg('sexGroup', p.sex);
+  setSeg('tGroup', p.t);
+  setSeg('nGroup', p.n);
+  showToast('已帶入代表案例！');
+}
+
+function resetDefaults() {
+  document.getElementById('patientId').value = '';
+  document.getElementById('aav').value = '8.0';
+  document.getElementById('aavRange').value = '8.0';
+  document.getElementById('crpUntested').checked = false;
+  document.getElementById('crp').disabled = false;
+  document.getElementById('crp').value = '1.5';
+  document.getElementById('age').value = '63';
+  setSeg('ccrtGroup', 0);
+  setSeg('sexGroup', 1);
+  setSeg('tGroup', 3);
+  setSeg('nGroup', 1);
+  showToast('已重設基準值！');
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toastMsg');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(function() { t.classList.remove('show'); }, 2200);
+}
+
+function copyText(note) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(note).then(function() { showToast('已複製評估摘要！'); }, function() { showToast('此環境無法自動複製'); });
+  } else { showToast('此環境無法自動複製'); }
+}
+
+function shareOrCopyNote() {
+  const r = recalc();
+  const zLbl = r.zone === 'red' ? '紅燈高風險區 (>54.0%)，建議考慮保護性造口' : (r.zone === 'amber' ? '黃燈警戒區 (50.0%~54.0%)，建議術中強化評估' : '綠燈低風險區 (≤50.0%)，建議可考慮免造口');
+  const note = '[LAR 術前吻合口滲漏 AI 風險評估]\n' +
+    '・識別碼：' + (r.patientId || '未填') + '｜' + (r.sexM ? '男' : '女') + ' / ' + r.age + '歲\n' +
+    '・參數：AAV ' + r.aav.toFixed(1) + ' cm｜cT' + r.tStage + 'N' + r.nStage + '｜CCRT：' + (r.ccrt ? '有' : '無') + '｜CRP：' + (r.crpUntested ? '未驗(1.0)' : r.crpRaw) + '\n' +
+    '・結果：AI 風險指數 ' + r.l1Prob.toFixed(2) + '% (校準滲漏率約 ' + r.trueRate.toFixed(1) + '%)\n' +
+    '・建議：' + zLbl;
+  if (navigator.share && window.innerWidth <= 960) {
+    navigator.share({ title: 'LAR 滲漏風險評估', text: note }).catch(function(e) { if (!e || e.name !== 'AbortError') copyText(note); });
+  } else {
+    copyText(note);
+  }
+}
+
+function saveToLog() {
+  const r = recalc();
+  const now = new Date();
+  const ts = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
+  const zTxt = r.zone === 'red' ? '紅燈・建議造口' : (r.zone === 'amber' ? '黃燈・術中強化評估' : '綠燈・免除造口');
+  logRecords.unshift({
+    time: ts, id: r.patientId || ('個案 #' + (logRecords.length + 1)),
+    sexAge: (r.sexM ? 'M' : 'F') + '/' + r.age, aav: r.aav.toFixed(1),
+    ccrt: r.ccrt ? 'Y' : 'N', tn: 'T' + r.tStage + 'N' + r.nStage,
+    crp: r.crpUntested ? '未驗(1.0)' : r.crpRaw.toFixed(1),
+    l1: r.l1Prob.toFixed(2), tr: r.trueRate.toFixed(1), zone: r.zone, zTxt: zTxt
+  });
+  renderLogTable();
+  showToast('已加入清單！');
+}
+
+function renderLogTable() {
+  const tb = document.getElementById('logTableBody');
+  if (!logRecords.length) {
+    tb.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#94a3b8;padding:14px;">尚無暫存紀錄</td></tr>';
+    return;
+  }
+  tb.innerHTML = logRecords.map(function(r) {
+    return '<tr><td>' + r.time + '</td><td style="font-weight:700;">' + esc(r.id) + '</td><td>' + r.sexAge + '</td>' +
+      '<td style="font-weight:700;">' + r.aav + '</td><td>' + r.ccrt + '</td><td>' + r.tn + '</td><td>' + r.crp + '</td>' +
+      '<td style="font-weight:800;">' + r.l1 + '%</td><td>' + r.tr + '%</td>' +
+      '<td><span class="pill ' + r.zone + '">' + r.zTxt + '</span></td></tr>';
+  }).join('');
+}
+
+function clearLog() { logRecords = []; renderLogTable(); }
+
+function exportCSV() {
+  if (!logRecords.length) return;
+  const hdr = '時間,識別碼,性別_年齡,AAV_cm,CCRT,cT_cN,CRP,AI風險指數(%),校準滲漏率(%),建議';
+  const rows = logRecords.map(function(r) {
+    return [r.time, '"' + r.id.replace(/"/g, '""') + '"', r.sexAge, r.aav, r.ccrt, r.tn, r.crp, r.l1, r.tr, r.zTxt].join(',');
+  });
+  const csv = [hdr].concat(rows).join('\n');
+  try {
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'LAR_AI滲漏評估紀錄.csv';
+    a.click();
+  } catch (e) {}
+  copyText(csv);
+}
+
+renderLogTable();
+recalc();
+</script>
+</body>
+</html>
